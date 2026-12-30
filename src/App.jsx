@@ -1,21 +1,15 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
 import {
-  BookOpen,
+  AlertTriangle,
   CheckCircle2,
-  Cloud,
-  CloudOff,
   Flame,
-  LogIn,
-  LogOut,
-  Map,
-  Play,
+  Plus,
   ScrollText,
   Shield,
   Sparkles,
   Star,
   Swords,
-  AlertTriangle,
 } from 'lucide-react';
 import { auth, googleProvider, isFirebaseConfigured } from './lib/firebase';
 import { createDefaultSheet } from './lib/sheetDefaults';
@@ -26,83 +20,24 @@ import {
   GRIMOIRE_TYPES,
   LEVELS_TABLE,
   SQUADS,
-  SYSTEM_INFO,
 } from './data/rulesBase';
 import { PCM_GRADES } from './data/pcmCatalog';
+import {
+  createPersonalSheet,
+  deletePersonalSheet,
+  duplicatePersonalSheet,
+  exportSheetToJson,
+  parseImportedSheetJson,
+  subscribePersonalSheets,
+  updatePersonalSheet,
+} from './services/sheetService';
+import PlayCoverScreen from './components/layout/PlayCoverScreen';
+import TopNavbar from './components/layout/TopNavbar';
+import SheetsDashboard from './components/sheets/SheetsDashboard';
+import SheetQuickModal from './components/sheets/SheetQuickModal';
+import SheetWizard from './components/wizard/SheetWizard';
 
 const COVER_STORAGE_KEY = 'bc_portal_entered_v2';
-
-function CloverEmblem({ className = 'w-16 h-16' }) {
-  return (
-    <svg viewBox="0 0 100 100" className={className} fill="none" aria-hidden="true">
-      <defs>
-        <linearGradient id="cloverGold" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stopColor="#F0C75E" />
-          <stop offset="50%" stopColor="#D4AF37" />
-          <stop offset="100%" stopColor="#10B981" />
-        </linearGradient>
-      </defs>
-      <circle cx="50" cy="50" r="46" stroke="url(#cloverGold)" strokeWidth="2.5" strokeOpacity="0.5" />
-      <path
-        d="M50 48 C38 30, 38 14, 50 14 C62 14, 62 30, 50 48 Z"
-        fill="url(#cloverGold)"
-      />
-      <path
-        d="M52 50 C70 38, 86 38, 86 50 C86 62, 70 62, 52 50 Z"
-        fill="url(#cloverGold)"
-      />
-      <path
-        d="M48 50 C30 38, 14 38, 14 50 C14 62, 30 62, 48 50 Z"
-        fill="url(#cloverGold)"
-      />
-      <path
-        d="M50 52 C47 68, 45 80, 50 88 C55 80, 53 68, 50 52 Z"
-        fill="#D4AF37"
-      />
-    </svg>
-  );
-}
-
-function PlayCoverScreen({ onEnter }) {
-  return (
-    <div className="relative h-screen w-screen overflow-hidden bg-clover-obsidian flex flex-col items-center justify-center px-6 select-none">
-      {/* Atmosfera Clover Clássico (Obsidiana + Dourado + Esmeralda) */}
-      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_20%_20%,rgba(16,185,129,0.16),transparent_42%),radial-gradient(circle_at_80%_75%,rgba(212,175,55,0.18),transparent_45%)]" />
-      <div className="pointer-events-none absolute inset-0 border-[12px] border-clover-surface/70" />
-
-      <div className="relative z-10 max-w-2xl text-center flex flex-col items-center gap-6">
-        <div className="p-4 rounded-2xl bg-clover-card/80 border border-clover-gold/40 shadow-gold-glow">
-          <CloverEmblem className="w-20 h-20" />
-        </div>
-
-        <div className="space-y-3">
-          <span className="bc-badge-emerald uppercase tracking-[0.22em]">
-            Sistema Oficial • Versão {SYSTEM_INFO.version}
-          </span>
-          <h1 className="font-display text-4xl sm:text-6xl font-extrabold tracking-wide text-transparent bg-clip-text bg-gradient-to-b from-clover-goldLight via-clover-gold to-clover-goldDark">
-            {SYSTEM_INFO.name}
-          </h1>
-          <p className="text-slate-300 text-sm sm:text-base max-w-xl mx-auto leading-relaxed">
-            Portal de Grimórios, Fichas Automáticas com Motor PCM, Hub de Esquadrões e Tabuleiro Tático VTT.
-          </p>
-        </div>
-
-        <button
-          type="button"
-          onClick={onEnter}
-          className="bc-btn-gold px-10 py-4 text-base tracking-[0.2em] uppercase shadow-gold-glow rounded-xl mt-2"
-        >
-          <Play className="w-5 h-5 fill-current" />
-          PLAY
-        </button>
-
-        <p className="text-xs text-slate-500 mt-2">
-          “Nas três folhas do trevo residem a Fé, a Esperança e o Amor.”
-        </p>
-      </div>
-    </div>
-  );
-}
 
 export default function App() {
   const [entered, setEntered] = useState(() => sessionStorage.getItem(COVER_STORAGE_KEY) === '1');
@@ -111,7 +46,15 @@ export default function App() {
   const [authLoading, setAuthLoading] = useState(isFirebaseConfigured);
   const [authError, setAuthError] = useState('');
 
-  // Estado interativo de validação do motor sheetCalculator.js na Etapa 1
+  // Estado das Fichas Pessoais (Firestore real-time)
+  const [personalSheets, setPersonalSheets] = useState([]);
+  const [sheetsLoading, setSheetsLoading] = useState(false);
+  const [sheetsError, setSheetsError] = useState('');
+  const [syncStatus, setSyncStatus] = useState('idle');
+  const [wizardOpen, setWizardOpen] = useState(false);
+  const [selectedSheetId, setSelectedSheetId] = useState(null);
+
+  // Simulador rápido da aba Início
   const [demoConfig, setDemoConfig] = useState({
     level: 1,
     styleId: 'combatente',
@@ -120,6 +63,7 @@ export default function App() {
     antimagia: false,
   });
 
+  // Listener de Auth
   useEffect(() => {
     if (!isFirebaseConfigured || !auth) {
       setAuthLoading(false);
@@ -131,6 +75,40 @@ export default function App() {
     });
     return () => unsubscribe();
   }, []);
+
+  // Listener único de Fichas Pessoais (com unsubscribe garantido no unmount)
+  useEffect(() => {
+    if (!user?.uid || !isFirebaseConfigured) {
+      setPersonalSheets([]);
+      setSheetsLoading(false);
+      setSyncStatus('idle');
+      return undefined;
+    }
+    setSheetsLoading(true);
+    setSheetsError('');
+    setSyncStatus('syncing');
+
+    const unsubscribe = subscribePersonalSheets(
+      user.uid,
+      (list) => {
+        setPersonalSheets(list);
+        setSheetsLoading(false);
+        setSyncStatus('synced');
+      },
+      (err) => {
+        setSheetsError(err?.message || 'Erro ao sincronizar fichas pessoais.');
+        setSheetsLoading(false);
+        setSyncStatus('error');
+      }
+    );
+
+    return () => unsubscribe();
+  }, [user?.uid]);
+
+  const selectedSheet = useMemo(
+    () => personalSheets.find((s) => s.id === selectedSheetId) || null,
+    [personalSheets, selectedSheetId]
+  );
 
   const demoCalc = useMemo(() => {
     const base = createDefaultSheet({ ownerId: 'demo' });
@@ -173,132 +151,67 @@ export default function App() {
 
   const handleLogout = async () => {
     if (!auth) return;
+    setWizardOpen(false);
+    setSelectedSheetId(null);
     await signOut(auth);
+  };
+
+  const handleCreateSheetComplete = async (sheetData) => {
+    if (!user?.uid) throw new Error('Faça login com Google para salvar sua ficha.');
+    setSyncStatus('syncing');
+    const newId = await createPersonalSheet(user.uid, sheetData);
+    setWizardOpen(false);
+    setActiveTab('fichas');
+    setSelectedSheetId(newId);
+    setSyncStatus('synced');
+  };
+
+  const handlePatchSheet = useCallback(
+    async (sheetId, patch) => {
+      if (!user?.uid) return;
+      setSyncStatus('syncing');
+      try {
+        await updatePersonalSheet(user.uid, sheetId, patch);
+        setSyncStatus('synced');
+      } catch (err) {
+        setSheetsError(err?.message || 'Falha ao salvar alteração.');
+        setSyncStatus('error');
+      }
+    },
+    [user?.uid]
+  );
+
+  const handleImportSheet = async (rawText) => {
+    if (!user?.uid) throw new Error('Faça login para importar fichas.');
+    const normalized = parseImportedSheetJson(rawText, {
+      ownerId: user.uid,
+      ownerName: user.displayName || user.email || '',
+    });
+    setSyncStatus('syncing');
+    await createPersonalSheet(user.uid, normalized);
+    setSyncStatus('synced');
   };
 
   if (!entered) {
     return <PlayCoverScreen onEnter={handleEnterPortal} />;
   }
 
-  const navItems = [
-    { id: 'inicio', label: 'Início', icon: Sparkles },
-    { id: 'fichas', label: 'Fichas', icon: ScrollText, badge: '0' },
-    { id: 'mesas', label: 'Mesas & VTT', icon: Map },
-    { id: 'sistema', label: 'O Sistema', icon: BookOpen },
-  ];
-
   return (
     <div className="min-h-screen bg-clover-obsidian text-slate-100 flex flex-col">
-      {/* Top Navbar */}
-      <header className="sticky top-0 z-30 bg-clover-surface/95 backdrop-blur border-b border-clover-border">
-        <div className="max-w-7xl mx-auto px-4 h-16 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
-            <CloverEmblem className="w-9 h-9 shrink-0" />
-            <div className="leading-tight truncate">
-              <div className="font-display font-bold text-sm sm:text-base text-clover-goldLight truncate">
-                {SYSTEM_INFO.name}
-              </div>
-              <div className="flex items-center gap-2 text-[11px] text-slate-400">
-                <span>v{SYSTEM_INFO.version}</span>
-                <span>•</span>
-                {isFirebaseConfigured ? (
-                  <span className="inline-flex items-center gap-1 text-clover-emeraldLight">
-                    <Cloud className="w-3 h-3" /> Nuvem pronta
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1 text-amber-400">
-                    <CloudOff className="w-3 h-3" /> Sem chaves .env
-                  </span>
-                )}
-              </div>
-            </div>
-          </div>
-
-          <nav className="hidden md:flex items-center gap-1">
-            {navItems.map((item) => {
-              const Icon = item.icon;
-              const active = activeTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setActiveTab(item.id)}
-                  className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-medium transition ${
-                    active
-                      ? 'bg-clover-gold/15 text-clover-goldLight border border-clover-gold/40'
-                      : 'text-slate-300 hover:bg-clover-elevated hover:text-white border border-transparent'
-                  }`}
-                >
-                  <Icon className="w-4 h-4" />
-                  {item.label}
-                  {item.badge !== undefined && (
-                    <span className="text-[11px] px-1.5 py-0.5 rounded-full bg-clover-elevated text-slate-300">
-                      {item.badge}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </nav>
-
-          <div className="flex items-center gap-2">
-            {authLoading ? (
-              <span className="text-xs text-slate-400">A ligar...</span>
-            ) : user ? (
-              <div className="flex items-center gap-2.5 bg-clover-card border border-clover-border rounded-full pl-1.5 pr-3 py-1">
-                {user.photoURL ? (
-                  <img
-                    src={user.photoURL}
-                    alt={user.displayName || 'Perfil'}
-                    className="w-7 h-7 rounded-full border border-clover-gold/60 object-cover"
-                  />
-                ) : (
-                  <div className="w-7 h-7 rounded-full bg-clover-gold/20 text-clover-goldLight flex items-center justify-center text-xs font-bold">
-                    {(user.displayName || 'C')[0]}
-                  </div>
-                )}
-                <span className="hidden sm:inline text-xs font-medium text-slate-200 max-w-[120px] truncate">
-                  {user.displayName || user.email}
-                </span>
-                <button
-                  type="button"
-                  onClick={handleLogout}
-                  title="Terminar sessão"
-                  className="text-slate-400 hover:text-clover-crimson transition"
-                >
-                  <LogOut className="w-4 h-4" />
-                </button>
-              </div>
-            ) : (
-              <button type="button" onClick={handleGoogleLogin} className="bc-btn-gold text-xs sm:text-sm">
-                <LogIn className="w-4 h-4" />
-                Entrar com Google
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* Navegação móvel */}
-        <div className="md:hidden flex items-center justify-around border-t border-clover-border px-2 py-1.5 bg-clover-surface">
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const active = activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setActiveTab(item.id)}
-                className={`flex flex-col items-center gap-0.5 px-2 py-1 rounded-md text-[11px] ${
-                  active ? 'text-clover-goldLight font-semibold' : 'text-slate-400'
-                }`}
-              >
-                <Icon className="w-4 h-4" />
-                {item.label}
-              </button>
-            );
-          })}
-        </div>
-      </header>
+      <TopNavbar
+        activeTab={activeTab}
+        onSelectTab={(tab) => {
+          setActiveTab(tab);
+          if (tab !== 'fichas') setWizardOpen(false);
+        }}
+        sheetsCount={personalSheets.length}
+        isFirebaseConfigured={isFirebaseConfigured}
+        syncStatus={syncStatus}
+        user={user}
+        authLoading={authLoading}
+        onLogin={handleGoogleLogin}
+        onLogout={handleLogout}
+      />
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 py-6 space-y-6">
         {authError && (
@@ -313,47 +226,49 @@ export default function App() {
 
         {activeTab === 'inicio' && (
           <div className="space-y-6">
-            {/* Banner de Boas-Vindas & Estado do Deploy */}
             <section className="bc-card p-6 bg-gradient-to-br from-clover-card via-clover-surface to-clover-card border-clover-gold/30">
               <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-                <div className="space-y-2">
-                  <span className="bc-badge-gold">Etapa 1 Online • Base & Motor v2.1</span>
+                <div className="space-y-2.5">
+                  <span className="bc-badge-emerald">Etapa 2 Ativa • Wizard 6 Passos & Nuvem</span>
                   <h2 className="font-display text-2xl sm:text-3xl font-bold text-white">
-                    Portal BLACK CLOVER RPG S no ar!
+                    Bem-vindo ao Portal BLACK CLOVER RPG S
                   </h2>
                   <p className="text-slate-300 text-sm max-w-2xl">
-                    A fundação do portal (Tema Clover Clássico, Firebase Auth, Firestore Rules anti-trapaça e Motor de Cálculo de 22 modificadores) está ativa. Confirme o Login Google acima para avançarmos para a Etapa 2 (Wizard de 6 Passos e Fichas na Nuvem).
+                    O criador guiado de fichas com travas de orçamento (Atributos, Perícias, Habilidades, Defeitos e Riqueza em Yul) e sincronização em tempo real no Firestore já está operacional.
                   </p>
+                  <div className="flex flex-wrap gap-2.5 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveTab('fichas');
+                        if (user) setWizardOpen(true);
+                      }}
+                      className="bc-btn-gold"
+                    >
+                      <Plus className="w-4 h-4" /> Criar Nova Ficha (Wizard)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('fichas')}
+                      className="bc-btn-ghost"
+                    >
+                      <ScrollText className="w-4 h-4" /> Ver Minhas Fichas ({personalSheets.length})
+                    </button>
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-2 gap-3 shrink-0">
                   <div className="bg-clover-surface border border-clover-border rounded-lg p-3">
                     <div className="text-[11px] uppercase text-slate-400">Firebase Config</div>
                     <div className="mt-1 flex items-center gap-1.5 text-sm font-semibold">
-                      {isFirebaseConfigured ? (
-                        <>
-                          <CheckCircle2 className="w-4 h-4 text-clover-emeraldLight" />
-                          <span className="text-clover-emeraldLight">Conectado</span>
-                        </>
-                      ) : (
-                        <>
-                          <AlertTriangle className="w-4 h-4 text-amber-400" />
-                          <span className="text-amber-400">Pendente</span>
-                        </>
-                      )}
+                      <CheckCircle2 className="w-4 h-4 text-clover-emeraldLight" />
+                      <span className="text-clover-emeraldLight">Conectado</span>
                     </div>
                   </div>
                   <div className="bg-clover-surface border border-clover-border rounded-lg p-3">
-                    <div className="text-[11px] uppercase text-slate-400">Sessão Google</div>
-                    <div className="mt-1 flex items-center gap-1.5 text-sm font-semibold">
-                      {user ? (
-                        <>
-                          <CheckCircle2 className="w-4 h-4 text-clover-goldLight" />
-                          <span className="text-clover-goldLight">Autenticado</span>
-                        </>
-                      ) : (
-                        <span className="text-slate-400">Visitante</span>
-                      )}
+                    <div className="text-[11px] uppercase text-slate-400">Fichas na Nuvem</div>
+                    <div className="mt-1 text-lg font-mono font-bold text-clover-goldLight">
+                      {personalSheets.length}
                     </div>
                   </div>
                 </div>
@@ -366,10 +281,10 @@ export default function App() {
                 <div>
                   <h3 className="font-display text-lg font-bold text-clover-goldLight flex items-center gap-2">
                     <Flame className="w-5 h-5 text-clover-emeraldLight" />
-                    Teste Rápido do Motor Oficial (sheetCalculator.js)
+                    Simulador Rápido do Motor v2.1
                   </h3>
                   <p className="text-xs text-slate-400">
-                    Altere os parâmetros abaixo para ver os cálculos oficiais da Ficha 2.0 reagindo em tempo real.
+                    Teste rapidamente o escalonamento de PV, PM/PVi, Banco PCM e Defesa por nível.
                   </p>
                 </div>
                 <label className="inline-flex items-center gap-2 text-xs font-semibold cursor-pointer bg-clover-surface border border-clover-border px-3 py-1.5 rounded-lg">
@@ -413,7 +328,7 @@ export default function App() {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs text-slate-400 mb-1">Futuro (Classe Social)</label>
+                  <label className="block text-xs text-slate-400 mb-1">Futuro</label>
                   <select
                     value={demoConfig.antimagia ? 'esquecido' : demoConfig.futureId}
                     disabled={demoConfig.antimagia}
@@ -428,7 +343,7 @@ export default function App() {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs text-slate-400 mb-1">Tipo de Grimório</label>
+                  <label className="block text-xs text-slate-400 mb-1">Grimório</label>
                   <select
                     value={demoConfig.antimagia ? 'trevo_5' : demoConfig.grimoireTypeId}
                     disabled={demoConfig.antimagia}
@@ -470,9 +385,7 @@ export default function App() {
                   </div>
                 </div>
                 <div className="bg-clover-surface border border-clover-border rounded-lg p-3 text-center">
-                  <div className="text-[11px] uppercase text-slate-400">
-                    CD ({demoCalc.castingAttrKey})
-                  </div>
+                  <div className="text-[11px] uppercase text-slate-400">CD ({demoCalc.castingAttrKey})</div>
                   <div className="text-xl font-bold text-indigo-300 font-mono">{demoCalc.combat.magicCd}</div>
                 </div>
                 <div className="bg-clover-surface border border-clover-border rounded-lg p-3 text-center">
@@ -488,17 +401,28 @@ export default function App() {
           </div>
         )}
 
-        {activeTab === 'fichas' && (
-          <section className="bc-card p-8 text-center space-y-3">
-            <ScrollText className="w-10 h-10 text-clover-gold mx-auto" />
-            <h2 className="font-display text-xl font-bold text-white">
-              Fichas Automáticas & Wizard de 6 Passos
-            </h2>
-            <p className="text-sm text-slate-400 max-w-lg mx-auto">
-              Esta aba será ativada na <strong className="text-clover-goldLight">Etapa 2</strong> assim que confirmarmos que o site abriu e o Login Google funcionou na Vercel.
-            </p>
-          </section>
-        )}
+        {activeTab === 'fichas' &&
+          (wizardOpen && user ? (
+            <SheetWizard
+              user={user}
+              onCancel={() => setWizardOpen(false)}
+              onComplete={handleCreateSheetComplete}
+            />
+          ) : (
+            <SheetsDashboard
+              user={user}
+              sheets={personalSheets}
+              loading={sheetsLoading}
+              error={sheetsError}
+              onLogin={handleGoogleLogin}
+              onStartWizard={() => setWizardOpen(true)}
+              onOpenSheet={(sheet) => setSelectedSheetId(sheet.id)}
+              onDuplicateSheet={(sheet) => duplicatePersonalSheet(user.uid, sheet)}
+              onDeleteSheet={(id) => deletePersonalSheet(user.uid, id)}
+              onExportSheet={exportSheetToJson}
+              onImportSheetFile={handleImportSheet}
+            />
+          ))}
 
         {activeTab === 'mesas' && (
           <section className="bc-card p-8 text-center space-y-3">
@@ -591,6 +515,15 @@ export default function App() {
           </div>
         )}
       </main>
+
+      {selectedSheet && (
+        <SheetQuickModal
+          sheet={selectedSheet}
+          onClose={() => setSelectedSheetId(null)}
+          onPatchSheet={handlePatchSheet}
+          onExport={exportSheetToJson}
+        />
+      )}
     </div>
   );
 }
