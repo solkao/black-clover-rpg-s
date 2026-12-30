@@ -24,7 +24,8 @@ service cloud.firestore {
       return isSignedIn() && (
         (hasField(cData, 'gmId') && cData.gmId == uid()) ||
         (hasField(cData, 'memberIds') && cData.memberIds is list && uid() in cData.memberIds) ||
-        (hasField(cData, 'coGmIds') && cData.coGmIds is list && uid() in cData.coGmIds)
+        (hasField(cData, 'coGmIds') && cData.coGmIds is list && uid() in cData.coGmIds) ||
+        (hasField(cData, 'coGmEmails') && cData.coGmEmails is list && userEmailLower() != '' && userEmailLower() in cData.coGmEmails)
       );
     }
 
@@ -119,17 +120,22 @@ service cloud.firestore {
           (hasField(resource.data, 'memberIds') && resource.data.memberIds is list && uid() in resource.data.memberIds) ||
           (hasField(resource.data, 'gmId') && resource.data.gmId == uid()) ||
           (hasField(resource.data, 'coGmIds') && resource.data.coGmIds is list && uid() in resource.data.coGmIds) ||
+          (hasField(resource.data, 'coGmEmails') && resource.data.coGmEmails is list && userEmailLower() != '' && userEmailLower() in resource.data.coGmEmails) ||
           request.query.limit <= 1
         );
 
         allow create: if isSignedIn() && hasValidCampaignSchema(request.resource.data);
 
+        // GM/Co-GM edita tudo; jogador pode entrar via código OU sair da própria mesa
         allow update: if isSignedIn() && (
           isCampaignGmOrCoGm(resource.data) ||
           (
             request.resource.data.gmId == resource.data.gmId &&
             request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberIds', 'coGmIds', 'memberProfiles', 'updatedAt']) &&
-            uid() in request.resource.data.memberIds
+            (
+              uid() in request.resource.data.memberIds ||
+              (hasField(resource.data, 'memberIds') && resource.data.memberIds is list && uid() in resource.data.memberIds)
+            )
           )
         );
 

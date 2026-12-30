@@ -17,8 +17,9 @@ export default function TopNavbar({
   activeTab,
   onSelectTab,
   sheetsCount = 0,
+  campaignsCount = 0,
   isFirebaseConfigured,
-  syncStatus = 'idle', // idle | syncing | synced | error
+  syncStatus = 'idle',
   user,
   authLoading,
   onLogin,
@@ -27,7 +28,7 @@ export default function TopNavbar({
   const navItems = [
     { id: 'inicio', label: 'Início', icon: Sparkles },
     { id: 'fichas', label: 'Fichas', icon: ScrollText, badge: sheetsCount },
-    { id: 'mesas', label: 'Mesas & VTT', icon: Map },
+    { id: 'mesas', label: 'Mesas & VTT', icon: Map, badge: campaignsCount },
     { id: 'sistema', label: 'O Sistema', icon: BookOpen },
   ];
 

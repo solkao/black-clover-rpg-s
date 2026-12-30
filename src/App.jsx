@@ -4,12 +4,12 @@ import {
   AlertTriangle,
   CheckCircle2,
   Flame,
+  Map,
   Plus,
   ScrollText,
   Shield,
   Sparkles,
   Star,
-  Swords,
 } from 'lucide-react';
 import { auth, googleProvider, isFirebaseConfigured } from './lib/firebase';
 import { createDefaultSheet } from './lib/sheetDefaults';
@@ -31,11 +31,14 @@ import {
   subscribePersonalSheets,
   updatePersonalSheet,
 } from './services/sheetService';
+import { subscribeUserCampaigns } from './services/campaignService';
 import PlayCoverScreen from './components/layout/PlayCoverScreen';
 import TopNavbar from './components/layout/TopNavbar';
 import SheetsDashboard from './components/sheets/SheetsDashboard';
 import SheetFullView from './components/sheets/SheetFullView';
 import SheetWizard from './components/wizard/SheetWizard';
+import CampaignsHub from './components/campaigns/CampaignsHub';
+import CampaignRoomView from './components/campaigns/CampaignRoomView';
 
 const COVER_STORAGE_KEY = 'bc_portal_entered_v2';
 
@@ -46,13 +49,20 @@ export default function App() {
   const [authLoading, setAuthLoading] = useState(isFirebaseConfigured);
   const [authError, setAuthError] = useState('');
 
-  // Estado das Fichas Pessoais (Firestore real-time)
+  // Fichas Pessoais
   const [personalSheets, setPersonalSheets] = useState([]);
   const [sheetsLoading, setSheetsLoading] = useState(false);
   const [sheetsError, setSheetsError] = useState('');
   const [syncStatus, setSyncStatus] = useState('idle');
   const [wizardOpen, setWizardOpen] = useState(false);
   const [selectedSheetId, setSelectedSheetId] = useState(null);
+
+  // Campanhas / Mesas da Guilda
+  const [campaigns, setCampaigns] = useState([]);
+  const [campaignsLoading, setCampaignsLoading] = useState(false);
+  const [campaignsError, setCampaignsError] = useState('');
+  const [selectedCampaignId, setSelectedCampaignId] = useState(null);
+  const [selectedCampaignTab, setSelectedCampaignTab] = useState('sheets');
 
   // Simulador rápido da aba Início
   const [demoConfig, setDemoConfig] = useState({
@@ -75,6 +85,7 @@ export default function App() {
     return () => unsubscribe();
   }, []);
 
+  // Listener único de Fichas Pessoais
   useEffect(() => {
     if (!user?.uid || !isFirebaseConfigured) {
       setPersonalSheets([]);
@@ -103,9 +114,39 @@ export default function App() {
     return () => unsubscribe();
   }, [user?.uid]);
 
+  // Listener único de Campanhas do usuário
+  useEffect(() => {
+    if (!user?.uid || !isFirebaseConfigured) {
+      setCampaigns([]);
+      setCampaignsLoading(false);
+      return undefined;
+    }
+    setCampaignsLoading(true);
+    setCampaignsError('');
+
+    const unsubscribe = subscribeUserCampaigns(
+      user.uid,
+      (list) => {
+        setCampaigns(list);
+        setCampaignsLoading(false);
+      },
+      (err) => {
+        setCampaignsError(err?.message || 'Erro ao carregar mesas da guilda.');
+        setCampaignsLoading(false);
+      }
+    );
+
+    return () => unsubscribe();
+  }, [user?.uid]);
+
   const selectedSheet = useMemo(
     () => personalSheets.find((s) => s.id === selectedSheetId) || null,
     [personalSheets, selectedSheetId]
+  );
+
+  const selectedCampaign = useMemo(
+    () => campaigns.find((c) => c.id === selectedCampaignId) || null,
+    [campaigns, selectedCampaignId]
   );
 
   const demoCalc = useMemo(() => {
@@ -151,6 +192,7 @@ export default function App() {
     if (!auth) return;
     setWizardOpen(false);
     setSelectedSheetId(null);
+    setSelectedCampaignId(null);
     await signOut(auth);
   };
 
@@ -190,6 +232,12 @@ export default function App() {
     setSyncStatus('synced');
   };
 
+  const handleOpenCampaign = (campaignId, roomTab = 'sheets') => {
+    setSelectedCampaignId(campaignId);
+    setSelectedCampaignTab(roomTab);
+    setActiveTab('mesas');
+  };
+
   if (!entered) {
     return <PlayCoverScreen onEnter={handleEnterPortal} />;
   }
@@ -204,8 +252,12 @@ export default function App() {
             setWizardOpen(false);
             setSelectedSheetId(null);
           }
+          if (tab !== 'mesas') {
+            setSelectedCampaignId(null);
+          }
         }}
         sheetsCount={personalSheets.length}
+        campaignsCount={campaigns.length}
         isFirebaseConfigured={isFirebaseConfigured}
         syncStatus={syncStatus}
         user={user}
@@ -231,15 +283,25 @@ export default function App() {
               <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
                 <div className="space-y-2.5">
                   <span className="bc-badge-gold">
-                    Etapa 3 Ativa • Ficha 5 Abas + Construtor PCM + Loja em Yul
+                    Etapa 4 Ativa • Hub de Mesas, Guilda & Controle de Missões (Delta/Rollback)
                   </span>
                   <h2 className="font-display text-2xl sm:text-3xl font-bold text-white">
                     Portal BLACK CLOVER RPG S
                   </h2>
                   <p className="text-slate-300 text-sm max-w-2xl">
-                    Crie Cavaleiros Mágicos no Wizard Guiado, monte magias modulares por PCM com validação de Grau/Teto, equipe armas e armaduras na Loja & Forja em Yul e role todos os testes integrados.
+                    Crie mesas da Guilda com códigos <code className="text-clover-goldLight">BC-XXXXXX</code>, gerencie fichas com trava anti-trapaça, entregue XP/Yul/Estrelas em tempo real com Delta e Rollback e acompanhe o Placar de Esquadrões.
                   </p>
                   <div className="flex flex-wrap gap-2.5 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveTab('mesas');
+                        setSelectedCampaignId(null);
+                      }}
+                      className="bc-btn-gold"
+                    >
+                      <Map className="w-4 h-4" /> Abrir Mesas & Guilda ({campaigns.length})
+                    </button>
                     <button
                       type="button"
                       onClick={() => {
@@ -247,9 +309,9 @@ export default function App() {
                         setSelectedSheetId(null);
                         if (user) setWizardOpen(true);
                       }}
-                      className="bc-btn-gold"
+                      className="bc-btn-emerald"
                     >
-                      <Plus className="w-4 h-4" /> Criar Nova Ficha (Wizard)
+                      <Plus className="w-4 h-4" /> Nova Ficha (Wizard)
                     </button>
                     <button
                       type="button"
@@ -260,23 +322,28 @@ export default function App() {
                       }}
                       className="bc-btn-ghost"
                     >
-                      <ScrollText className="w-4 h-4" /> Abrir Minhas Fichas ({personalSheets.length})
+                      <ScrollText className="w-4 h-4" /> Minhas Fichas ({personalSheets.length})
                     </button>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3 shrink-0">
+                <div className="grid grid-cols-3 gap-2.5 shrink-0">
                   <div className="bg-clover-surface border border-clover-border rounded-lg p-3">
-                    <div className="text-[11px] uppercase text-slate-400">Firebase Config</div>
-                    <div className="mt-1 flex items-center gap-1.5 text-sm font-semibold">
-                      <CheckCircle2 className="w-4 h-4 text-clover-emeraldLight" />
-                      <span className="text-clover-emeraldLight">Conectado</span>
+                    <div className="text-[10px] uppercase text-slate-400">Firebase</div>
+                    <div className="mt-1 flex items-center gap-1 text-xs font-semibold text-clover-emeraldLight">
+                      <CheckCircle2 className="w-3.5 h-3.5" /> Online
                     </div>
                   </div>
                   <div className="bg-clover-surface border border-clover-border rounded-lg p-3">
-                    <div className="text-[11px] uppercase text-slate-400">Fichas na Nuvem</div>
+                    <div className="text-[10px] uppercase text-slate-400">Fichas</div>
                     <div className="mt-1 text-lg font-mono font-bold text-clover-goldLight">
                       {personalSheets.length}
+                    </div>
+                  </div>
+                  <div className="bg-clover-surface border border-clover-border rounded-lg p-3">
+                    <div className="text-[10px] uppercase text-slate-400">Mesas</div>
+                    <div className="mt-1 text-lg font-mono font-bold text-clover-emeraldLight">
+                      {campaigns.length}
                     </div>
                   </div>
                 </div>
@@ -440,17 +507,25 @@ export default function App() {
             />
           ))}
 
-        {activeTab === 'mesas' && (
-          <section className="bc-card p-8 text-center space-y-3">
-            <Swords className="w-10 h-10 text-clover-emeraldLight mx-auto" />
-            <h2 className="font-display text-xl font-bold text-white">
-              Hub de Mesas da Guilda & Tabuleiro Tático VTT
-            </h2>
-            <p className="text-sm text-slate-400 max-w-lg mx-auto">
-              Códigos <code className="text-clover-goldLight">BC-XXXXXX</code>, Controle de Missões com Delta/Rollback (XP, Yul e Estrelas) e VTT com Caderno de NPCs chegam nas <strong className="text-clover-goldLight">Etapas 4 e 5</strong>.
-            </p>
-          </section>
-        )}
+        {activeTab === 'mesas' &&
+          (selectedCampaign && user ? (
+            <CampaignRoomView
+              campaign={selectedCampaign}
+              user={user}
+              personalSheets={personalSheets}
+              initialTab={selectedCampaignTab}
+              onBack={() => setSelectedCampaignId(null)}
+            />
+          ) : (
+            <CampaignsHub
+              user={user}
+              campaigns={campaigns}
+              loading={campaignsLoading}
+              error={campaignsError}
+              onLogin={handleGoogleLogin}
+              onOpenCampaign={handleOpenCampaign}
+            />
+          ))}
 
         {activeTab === 'sistema' && (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
