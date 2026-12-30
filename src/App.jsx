@@ -34,7 +34,7 @@ import {
 import PlayCoverScreen from './components/layout/PlayCoverScreen';
 import TopNavbar from './components/layout/TopNavbar';
 import SheetsDashboard from './components/sheets/SheetsDashboard';
-import SheetQuickModal from './components/sheets/SheetQuickModal';
+import SheetFullView from './components/sheets/SheetFullView';
 import SheetWizard from './components/wizard/SheetWizard';
 
 const COVER_STORAGE_KEY = 'bc_portal_entered_v2';
@@ -63,7 +63,6 @@ export default function App() {
     antimagia: false,
   });
 
-  // Listener de Auth
   useEffect(() => {
     if (!isFirebaseConfigured || !auth) {
       setAuthLoading(false);
@@ -76,7 +75,6 @@ export default function App() {
     return () => unsubscribe();
   }, []);
 
-  // Listener único de Fichas Pessoais (com unsubscribe garantido no unmount)
   useEffect(() => {
     if (!user?.uid || !isFirebaseConfigured) {
       setPersonalSheets([]);
@@ -202,7 +200,10 @@ export default function App() {
         activeTab={activeTab}
         onSelectTab={(tab) => {
           setActiveTab(tab);
-          if (tab !== 'fichas') setWizardOpen(false);
+          if (tab !== 'fichas') {
+            setWizardOpen(false);
+            setSelectedSheetId(null);
+          }
         }}
         sheetsCount={personalSheets.length}
         isFirebaseConfigured={isFirebaseConfigured}
@@ -229,18 +230,21 @@ export default function App() {
             <section className="bc-card p-6 bg-gradient-to-br from-clover-card via-clover-surface to-clover-card border-clover-gold/30">
               <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
                 <div className="space-y-2.5">
-                  <span className="bc-badge-emerald">Etapa 2 Ativa • Wizard 6 Passos & Nuvem</span>
+                  <span className="bc-badge-gold">
+                    Etapa 3 Ativa • Ficha 5 Abas + Construtor PCM + Loja em Yul
+                  </span>
                   <h2 className="font-display text-2xl sm:text-3xl font-bold text-white">
-                    Bem-vindo ao Portal BLACK CLOVER RPG S
+                    Portal BLACK CLOVER RPG S
                   </h2>
                   <p className="text-slate-300 text-sm max-w-2xl">
-                    O criador guiado de fichas com travas de orçamento (Atributos, Perícias, Habilidades, Defeitos e Riqueza em Yul) e sincronização em tempo real no Firestore já está operacional.
+                    Crie Cavaleiros Mágicos no Wizard Guiado, monte magias modulares por PCM com validação de Grau/Teto, equipe armas e armaduras na Loja & Forja em Yul e role todos os testes integrados.
                   </p>
                   <div className="flex flex-wrap gap-2.5 pt-1">
                     <button
                       type="button"
                       onClick={() => {
                         setActiveTab('fichas');
+                        setSelectedSheetId(null);
                         if (user) setWizardOpen(true);
                       }}
                       className="bc-btn-gold"
@@ -249,10 +253,14 @@ export default function App() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => setActiveTab('fichas')}
+                      onClick={() => {
+                        setActiveTab('fichas');
+                        setWizardOpen(false);
+                        setSelectedSheetId(null);
+                      }}
                       className="bc-btn-ghost"
                     >
-                      <ScrollText className="w-4 h-4" /> Ver Minhas Fichas ({personalSheets.length})
+                      <ScrollText className="w-4 h-4" /> Abrir Minhas Fichas ({personalSheets.length})
                     </button>
                   </div>
                 </div>
@@ -275,7 +283,6 @@ export default function App() {
               </div>
             </section>
 
-            {/* Simulador Rápido do Motor Matemático v2.1 */}
             <section className="bc-card p-6 space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
@@ -284,7 +291,7 @@ export default function App() {
                     Simulador Rápido do Motor v2.1
                   </h3>
                   <p className="text-xs text-slate-400">
-                    Teste rapidamente o escalonamento de PV, PM/PVi, Banco PCM e Defesa por nível.
+                    Teste o escalonamento de PV, PM/PVi, Banco PCM e Defesa por nível.
                   </p>
                 </div>
                 <label className="inline-flex items-center gap-2 text-xs font-semibold cursor-pointer bg-clover-surface border border-clover-border px-3 py-1.5 rounded-lg">
@@ -408,6 +415,15 @@ export default function App() {
               onCancel={() => setWizardOpen(false)}
               onComplete={handleCreateSheetComplete}
             />
+          ) : selectedSheet ? (
+            <SheetFullView
+              sheet={selectedSheet}
+              isCampaignSheet={false}
+              isGm={false}
+              onBack={() => setSelectedSheetId(null)}
+              onPatchSheet={handlePatchSheet}
+              onExportSheet={exportSheetToJson}
+            />
           ) : (
             <SheetsDashboard
               user={user}
@@ -515,15 +531,6 @@ export default function App() {
           </div>
         )}
       </main>
-
-      {selectedSheet && (
-        <SheetQuickModal
-          sheet={selectedSheet}
-          onClose={() => setSelectedSheetId(null)}
-          onPatchSheet={handlePatchSheet}
-          onExport={exportSheetToJson}
-        />
-      )}
     </div>
   );
 }
