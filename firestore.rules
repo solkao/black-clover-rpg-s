@@ -1,0 +1,206 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function uid() {
+      return request.auth.uid;
+    }
+
+    function userEmailLower() {
+      return isSignedIn() && request.auth.token.email != null
+        ? request.auth.token.email.lower()
+        : '';
+    }
+
+    function hasField(data, field) {
+      return data is map && data.keys().hasAny([field]);
+    }
+
+    function isCampaignMember(cData) {
+      return isSignedIn() && (
+        (hasField(cData, 'gmId') && cData.gmId == uid()) ||
+        (hasField(cData, 'memberIds') && cData.memberIds is list && uid() in cData.memberIds) ||
+        (hasField(cData, 'coGmIds') && cData.coGmIds is list && uid() in cData.coGmIds)
+      );
+    }
+
+    function isCampaignGmOrCoGm(cData) {
+      return isSignedIn() && (
+        (hasField(cData, 'gmId') && cData.gmId == uid()) ||
+        (hasField(cData, 'coGmIds') && cData.coGmIds is list && uid() in cData.coGmIds) ||
+        (hasField(cData, 'coGmEmails') && cData.coGmEmails is list && userEmailLower() != '' && userEmailLower() in cData.coGmEmails)
+      );
+    }
+
+    function campaignPath(appId, campaignId) {
+      return /databases/$(database)/documents/artifacts/$(appId)/campaigns/$(campaignId);
+    }
+
+    function campaignExists(appId, campaignId) {
+      return exists(campaignPath(appId, campaignId));
+    }
+
+    function getCampaignData(appId, campaignId) {
+      return get(campaignPath(appId, campaignId)).data;
+    }
+
+    function xpThresholdForLevel(lvl) {
+      return lvl <= 1 ? 0
+        : lvl == 2 ? 300
+        : lvl == 3 ? 900
+        : lvl == 4 ? 2700
+        : lvl == 5 ? 6500
+        : lvl == 6 ? 14000
+        : lvl == 7 ? 23000
+        : lvl == 8 ? 34000
+        : lvl == 9 ? 48000
+        : 64000;
+    }
+
+    function isValidPlayerSheetUpdate(prev, next) {
+      let sameOwner = prev.ownerId == next.ownerId;
+      let sameXp = prev.xp == next.xp;
+      let sameStarsGold = prev.starsGold == next.starsGold;
+      let sameStarsBlack = prev.starsBlack == next.starsBlack;
+      let sameMissionsLog = prev.missionsLog == next.missionsLog;
+      let validYul = (next.yul is number && prev.yul is number && next.yul <= prev.yul && next.yul >= 0);
+
+      let sameLevel = next.level == prev.level;
+      let validLevelUp = (
+        next.level is int &&
+        prev.level is int &&
+        next.level == prev.level + 1 &&
+        next.level <= 10 &&
+        prev.xp is number &&
+        prev.xp >= xpThresholdForLevel(next.level)
+      );
+
+      return sameOwner && sameXp && sameStarsGold && sameStarsBlack && sameMissionsLog && validYul && (sameLevel || validLevelUp);
+    }
+
+    function isGmOnlyRollEvent(eventType) {
+      return eventType in [
+        'board_npc_note',
+        'campaign_mission',
+        'board_asset',
+        'board_vtt_state',
+        'board_scene_meta',
+        'board_scene_map',
+        'board_scene_fog',
+        'board_map',
+        'board_grid'
+      ];
+    }
+
+    function hasValidCampaignSchema(data) {
+      return data.gmId == uid()
+        && hasField(data, 'memberIds') && data.memberIds is list && uid() in data.memberIds
+        && hasField(data, 'coGmIds') && data.coGmIds is list
+        && hasField(data, 'coGmEmails') && data.coGmEmails is list
+        && hasField(data, 'memberProfiles') && data.memberProfiles is map;
+    }
+
+    match /artifacts/{appId} {
+
+      match /users/{userId}/sheets/{sheetId} {
+        allow read: if isSignedIn() && uid() == userId;
+        allow create: if isSignedIn() && uid() == userId && request.resource.data.ownerId == uid();
+        allow update: if isSignedIn() && uid() == userId && request.resource.data.ownerId == resource.data.ownerId;
+        allow delete: if isSignedIn() && uid() == userId;
+      }
+
+      match /campaigns/{campaignId} {
+        allow get: if isSignedIn();
+        allow list: if isSignedIn() && (
+          (hasField(resource.data, 'memberIds') && resource.data.memberIds is list && uid() in resource.data.memberIds) ||
+          (hasField(resource.data, 'gmId') && resource.data.gmId == uid()) ||
+          (hasField(resource.data, 'coGmIds') && resource.data.coGmIds is list && uid() in resource.data.coGmIds) ||
+          request.query.limit <= 1
+        );
+
+        allow create: if isSignedIn() && hasValidCampaignSchema(request.resource.data);
+
+        allow update: if isSignedIn() && (
+          isCampaignGmOrCoGm(resource.data) ||
+          (
+            request.resource.data.gmId == resource.data.gmId &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberIds', 'coGmIds', 'memberProfiles', 'updatedAt']) &&
+            uid() in request.resource.data.memberIds
+          )
+        );
+
+        allow delete: if isSignedIn() && resource.data.gmId == uid();
+
+        match /sheets/{sheetId} {
+          allow read: if campaignExists(appId, campaignId) && isCampaignMember(getCampaignData(appId, campaignId));
+
+          allow create: if campaignExists(appId, campaignId)
+            && isCampaignMember(getCampaignData(appId, campaignId))
+            && (
+              isCampaignGmOrCoGm(getCampaignData(appId, campaignId)) ||
+              (
+                request.resource.data.ownerId == uid() &&
+                request.resource.data.xp == 0 &&
+                request.resource.data.starsGold == 0 &&
+                request.resource.data.starsBlack == 0 &&
+                request.resource.data.missionsLog is list &&
+                request.resource.data.missionsLog.size() == 0
+              )
+            );
+
+          allow update: if campaignExists(appId, campaignId)
+            && isCampaignMember(getCampaignData(appId, campaignId))
+            && (
+              isCampaignGmOrCoGm(getCampaignData(appId, campaignId)) ||
+              (
+                resource.data.ownerId == uid() &&
+                isValidPlayerSheetUpdate(resource.data, request.resource.data)
+              )
+            );
+
+          allow delete: if campaignExists(appId, campaignId)
+            && (
+              isCampaignGmOrCoGm(getCampaignData(appId, campaignId)) ||
+              resource.data.ownerId == uid()
+            );
+        }
+
+        match /rolls/{rollId} {
+          allow read: if campaignExists(appId, campaignId) && isCampaignMember(getCampaignData(appId, campaignId));
+
+          allow create: if campaignExists(appId, campaignId)
+            && isCampaignMember(getCampaignData(appId, campaignId))
+            && (
+              isCampaignGmOrCoGm(getCampaignData(appId, campaignId)) ||
+              (
+                hasField(request.resource.data, 'type') &&
+                !isGmOnlyRollEvent(request.resource.data.type) &&
+                request.resource.data.authorId == uid()
+              )
+            );
+
+          allow update, delete: if campaignExists(appId, campaignId)
+            && isCampaignMember(getCampaignData(appId, campaignId))
+            && (
+              isCampaignGmOrCoGm(getCampaignData(appId, campaignId)) ||
+              (
+                hasField(resource.data, 'type') &&
+                !isGmOnlyRollEvent(resource.data.type) &&
+                resource.data.authorId == uid()
+              )
+            );
+        }
+      }
+
+      match /community/{postId} {
+        allow read: if isSignedIn();
+        allow create: if isSignedIn() && request.resource.data.authorId == uid();
+        allow update, delete: if isSignedIn() && resource.data.authorId == uid();
+      }
+    }
+  }
+}

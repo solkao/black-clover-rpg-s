@@ -1,0 +1,58 @@
+@import url('https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body,
+  #root {
+    @apply bg-clover-obsidian text-slate-100 font-sans antialiased min-h-screen;
+  }
+
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-track {
+    @apply bg-clover-obsidian;
+  }
+  ::-webkit-scrollbar-thumb {
+    @apply bg-clover-border rounded-full hover:bg-clover-goldDark;
+  }
+}
+
+@layer components {
+  .bc-card {
+    @apply bg-clover-card border border-clover-border rounded-xl shadow-lg;
+  }
+  .bc-input {
+    @apply bg-clover-surface border border-clover-border rounded-lg px-3 py-2 text-sm text-slate-100
+           placeholder:text-slate-500 focus:outline-none focus:border-clover-gold focus:ring-1 focus:ring-clover-gold/40
+           disabled:opacity-60 disabled:cursor-not-allowed;
+  }
+  .bc-btn-gold {
+    @apply inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg font-semibold text-sm
+           bg-gradient-to-r from-clover-goldDark via-clover-gold to-clover-goldLight text-clover-obsidian
+           hover:brightness-110 active:scale-[0.99] transition disabled:opacity-40 disabled:cursor-not-allowed;
+  }
+  .bc-btn-emerald {
+    @apply inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg font-semibold text-sm
+           bg-clover-emerald text-clover-obsidian hover:bg-clover-emeraldLight transition
+           disabled:opacity-40 disabled:cursor-not-allowed;
+  }
+  .bc-btn-ghost {
+    @apply inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg font-medium text-sm
+           bg-clover-elevated border border-clover-border text-slate-200 hover:border-clover-gold/60
+           hover:text-clover-goldLight transition disabled:opacity-40 disabled:cursor-not-allowed;
+  }
+  .bc-badge-gold {
+    @apply inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold
+           bg-clover-gold/15 text-clover-goldLight border border-clover-gold/40;
+  }
+  .bc-badge-emerald {
+    @apply inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold
+           bg-clover-emerald/15 text-clover-emeraldLight border border-clover-emerald/40;
+  }
+}
